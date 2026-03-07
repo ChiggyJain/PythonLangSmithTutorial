@@ -28,12 +28,14 @@ def load_pdf(path: str):
     # list[Document]
     return PyPDFLoader(path).load()
 
+
 @traceable(name="split_documents")
 def split_documents(docs, chunk_size=1000, chunk_overlap=150):
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=chunk_size, chunk_overlap=chunk_overlap
     )
     return splitter.split_documents(docs)
+
 
 @traceable(name="build_vectorstore")
 def build_vectorstore(splits, embed_model_name: str):
@@ -50,6 +52,7 @@ def _file_fingerprint(path: str) -> dict:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return {"sha256": h.hexdigest(), "size": p.stat().st_size, "mtime": int(p.stat().st_mtime)}
+
 
 def _index_key(pdf_path: str, chunk_size: int, chunk_overlap: int, embed_model_name: str) -> str:
     meta = {
@@ -106,7 +109,10 @@ def load_or_build_index(
     else:
         return build_index_run(pdf_path, index_dir, chunk_size, chunk_overlap, embed_model_name)
 
+
+
 # ----------------- model, prompt, and pipeline -----------------
+
 llm = ChatOpenAI(model="gpt-4o-mini", temperature=0)
 
 prompt = ChatPromptTemplate.from_messages([
@@ -114,8 +120,10 @@ prompt = ChatPromptTemplate.from_messages([
     ("human", "Question: {question}\n\nContext:\n{context}")
 ])
 
+
 def format_docs(docs):
     return "\n\n".join(d.page_content for d in docs)
+
 
 @traceable(name="setup_pipeline", tags=["setup"])
 def setup_pipeline(pdf_path: str, chunk_size=1000, chunk_overlap=150, embed_model_name="text-embedding-3-small", force_rebuild=False):
@@ -127,6 +135,7 @@ def setup_pipeline(pdf_path: str, chunk_size=1000, chunk_overlap=150, embed_mode
         force_rebuild=force_rebuild,
     )
 
+
 @traceable(name="pdf_rag_full_run")
 def setup_pipeline_and_query(
     pdf_path: str,
@@ -136,19 +145,19 @@ def setup_pipeline_and_query(
     embed_model_name: str = "text-embedding-3-small",
     force_rebuild: bool = False,
 ):
+    
     vectorstore = setup_pipeline(pdf_path, chunk_size, chunk_overlap, embed_model_name, force_rebuild)
     retriever = vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 4})
-
     parallel = RunnableParallel({
         "context": retriever | RunnableLambda(format_docs),
         "question": RunnablePassthrough(),
     })
     chain = parallel | prompt | llm | StrOutputParser()
-
     return chain.invoke(
         question,
         config={"run_name": "pdf_rag_query", "tags": ["qa"], "metadata": {"k": 4}}
     )
+
 
 # ----------------- CLI -----------------
 if __name__ == "__main__":
